@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>İBO'NUN EVİNDE BEŞ GECE</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; color: #0f0; font-family: 'Courier New', monospace; }
+        
+        #menu {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 3000;
+        }
+        #menu h1 { font-size: 50px; color: #fff; margin-bottom: 40px; letter-spacing: 5px; text-align: center; }
+        .start-btn { 
+            padding: 15px 40px; background: none; color: #0f0; border: 2px solid #0f0; 
+            font-size: 20px; cursor: pointer; text-transform: uppercase;
+        }
+        .start-btn:hover { background: #0f0; color: #000; }
+
+        #vignette { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, transparent 40%, black 150%); pointer-events: none; z-index: 1001; }
+        .stats { position: fixed; top: 0; width: 100%; display: flex; justify-content: space-around; background: rgba(0,0,0,0.8); padding: 15px; z-index: 100; border-bottom: 1px solid #0f0; }
+        #ui { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: center; gap: 20px; z-index: 100; }
+        button { padding: 12px 20px; background: #000; color: #0f0; border: 1px solid #0f0; cursor: pointer; }
+        
+        #cam-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; display: none; z-index: 500; flex-direction: column; align-items: center; justify-content: center; }
+        .node { width: 60px; height: 60px; border: 1px solid #040; position: relative; display: flex; align-items: center; justify-content: center; font-size: 9px; }
+        .r-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 10px white; }
+        
+        #jumpscare, #win-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: black; display: none; z-index: 2000; align-items: center; justify-content: center; flex-direction: column; }
+        #js-image { font-size: 150px; animation: shake 0.05s infinite; }
+        @keyframes shake { 0% { transform: translate(3px, 3px); } 50% { transform: translate(-3px, -3px); } }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h1>İBO'NUN EVİNDE BEŞ GECE</h1>
+        <button class="start-btn" onclick="startGame()">OYUNA BAŞLA</button>
+    </div>
+
+    <div id="vignette"></div>
+    <div id="jumpscare"><div id="js-image">💀</div><div id="js-text" style="font-size:25px; margin-top:20px; color:red;"></div></div>
+    <div id="win-screen"><h1 style="font-size:80px; color:white;">6 AM</h1><p style="color:#0f0;">TEBRİKLER, HAYATTASIN!</p></div>
+
+    <div class="stats">
+        <div>PİL: %<span id="energy">100</span></div>
+        <div>SAAT: <span id="time">12</span> AM</div>
+        <div style="color:#f0f">MÜZİK: <span id="music">100</span></div>
+    </div>
+
+    <div id="cam-screen">
+        <h2 style="color:#0f0">GÜVENLİK KAMERALARI</h2>
+        <div style="display: grid; grid-template-columns: repeat(3, 70px); gap: 10px; border: 2px solid #0f0; padding: 15px;">
+            <div class="node" id="n-3">MUTFAK</div><div class="node" id="n-4">KORİDOR</div><div class="node" id="n-5">DEPO</div>
+            <div class="node" id="n-2">SOL.K</div><div class="node" style="color:#fff">OFİS</div><div class="node" id="n-6">SAĞ.K</div>
+            <div class="node"></div><div class="node" id="n-1">GİRİŞ</div><div class="node"></div>
+        </div>
+        <button onclick="toggleCam()">KAMERAYI KAPAT</button>
+    </div>
+
+    <div id="ui">
+        <button id="lBtn" onclick="toggleDoor('left')">SOL KAPI</button>
+        <button onmousedown="toggleLight(true)" onmouseup="toggleLight(false)">FENER</button>
+        <button onclick="toggleCam()">KAMERA</button>
+        <button onmousedown="isWinding=true" onmouseup="isWinding=false">MÜZİK KUR</button>
+        <button id="rBtn" onclick="toggleDoor('right')">SAĞ KAPI</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        const jumpSound = new Audio('bozuk.mp3');
+        let scene, camera, renderer, flashlight, goldenKarga, ambient;
+        let energy = 100, music = 100, isWinding = false, camOpen = false, isGameOver = false, gameTime = 12;
+        let gameStarted = false;
+        let doors = { left: { open: true, obj: null }, right: { open: true, obj: null } };
+        let robots = [
+            { name: 'HÜSEYİN', node: 1, color: '#00f', side: 'left', wait: 0, mesh: null },
+            { name: 'EGE', node: 3, color: '#f0f', side: 'left', wait: 0, mesh: null },
+            { name: 'BEREN', node: 5, color: '#f00', side: 'right', wait: 0, mesh: null }
+        ];
+
+        function startGame() {
+            document.getElementById('menu').style.display = 'none';
+            gameStarted = true;
+            init();
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // Zemin
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshPhongMaterial({color: 0x111111}));
+            floor.rotation.x = -Math.PI/2; floor.position.y = -5; scene.add(floor);
+            
+            // Duvarlar (Artık daha aydınlık gri tonlarında)
+            const wallMat = new THREE.MeshPhongMaterial({ color: 0x1a1a1a });
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(25, 20, 1), wallMat);
+            backWall.position.z = -12; scene.add(backWall);
+
+            // Altın Karga
+            goldenKarga = new THREE.Mesh(new THREE.ConeGeometry(1.5, 5, 4), new THREE.MeshPhongMaterial({ color: 0xffd700, emissive: 0x332200 }));
+            goldenKarga.position.set(0, -2, -6); goldenKarga.visible = false;
+            scene.add(goldenKarga);
+
+            // Robotlar
+            robots.forEach(r => {
+                r.mesh = new THREE.Mesh(new THREE.BoxGeometry(3.5, 9, 3.5), new THREE.MeshPhongMaterial({ color: r.color }));
+                r.mesh.position.set(r.side === 'left' ? -9 : 9, -1, -1);
+                r.mesh.visible = false;
+                scene.add(r.mesh);
+            });
+
+            // Kapılar
+            doors.left.obj = new THREE.Mesh(new THREE.BoxGeometry(0.5, 12, 10), new THREE.MeshPhongMaterial({color: 0x441111}));
+            doors.left.obj.position.set(-10.2, 0, 0); scene.add(doors.left.obj);
+            doors.right.obj = new THREE.Mesh(new THREE.BoxGeometry(0.5, 12, 10), new THREE.MeshPhongMaterial({color: 0x441111}));
+            doors.right.obj.position.set(10.2, 0, 0); scene.add(doors.right.obj);
+
+            // Işıklandırma (Geliştirildi)
+            flashlight = new THREE.SpotLight(0xffffff, 0, 60, Math.PI/4, 0.5);
+            flashlight.position.set(0, 0, 4); scene.add(flashlight);
+            
+            // ORTAM IŞIĞI (Artık zifiri karanlık değil)
+            ambient = new THREE.AmbientLight(0xffffff, 0.15); 
+            scene.add(ambient);
+
+            camera.position.z = 7;
+            animate(); startAI(); startTime();
+        }
+
+        function triggerJumpscare(name) {
+            if(isGameOver) return;
+            isGameOver = true;
+            jumpSound.play().catch(() => {});
+            document.getElementById('js-text').innerText = name + (name === "HÜSEYİN" ? ": 'YAKALADIM!'" : " SİLDİ!");
+            document.getElementById('jumpscare').style.display = 'flex';
+            setTimeout(() => location.reload(), 3000);
+        }
+
+        function startTime() {
+            setInterval(() => {
+                if(!gameStarted || isGameOver) return;
+                gameTime = gameTime === 12 ? 1 : gameTime + 1;
+                if(gameTime === 6) { isGameOver = true; document.getElementById('win-screen').style.display = 'flex'; }
+                document.getElementById('time').innerText = gameTime;
+            }, 50000); 
+        }
+
+        function toggleCam() {
+            if(energy <= 0) return;
+            camOpen = !camOpen;
+            document.getElementById('cam-screen').style.display = camOpen ? 'flex' : 'none';
+            if (!camOpen && Math.random() < 0.08) goldenKarga.visible = true;
+            else goldenKarga.visible = false;
+        }
+
+        function startAI() {
+            setInterval(() => {
+                if(!gameStarted || isGameOver) return;
+                if (goldenKarga.visible && !camOpen) {
+                    setTimeout(() => { if(goldenKarga.visible) triggerJumpscare("ALTIN KARGA HÜSEYİN"); }, 3000);
+                }
+                robots.forEach(r => {
+                    if(r.wait > 0) {
+                        r.wait--; 
+                        if(!doors[r.side].open) r.wait -= 1.5;
+                        if(r.wait <= 0) { r.node = 1; r.mesh.visible = false; }
+                    } else if(Math.random() > 0.7) {
+                        r.node = (r.node === 1) ? 4 : (r.side === 'left' ? 2 : 6);
+                        if(r.node === 2 || r.node === 6) { r.wait = 15; r.mesh.visible = true; }
+                    }
+                    if((r.node === 2 && r.wait === 1 && doors.left.open) || (r.node === 6 && r.wait === 1 && doors.right.open)) {
+                        triggerJumpscare(r.name);
+                    }
+                });
+                updateMap();
+            }, 1000);
+        }
+
+        function updateMap() {
+            document.querySelectorAll('.r-dot').forEach(d => d.remove());
+            robots.forEach(r => {
+                const n = document.getElementById('n-' + r.node);
+                if(n) {
+                    let d = document.createElement('div'); d.className = 'r-dot';
+                    d.style.background = r.color; n.appendChild(d);
+                }
+            });
+        }
+
+        function toggleDoor(s) {
+            if(energy <= 0) return;
+            doors[s].open = !doors[s].open;
+            doors[s].obj.position.y = doors[s].open ? 0 : -12;
+            document.getElementById(s+'Btn').style.background = doors[s].open ? '#000' : '#600';
+        }
+
+        function toggleLight(s) { if(!camOpen && energy > 0) flashlight.intensity = s ? 10 : 0; }
+
+        function animate() {
+            if(!gameStarted || isGameOver) return;
+            requestAnimationFrame(animate);
+            
+            // --- EKONOMİ AYARLARI ---
+            if(isWinding) music = Math.min(100, music + 1.5); else music -= 0.04; // Çok daha yavaş bitiyor
+            document.getElementById('music').innerText = Math.floor(music);
+            if(music <= 0) triggerJumpscare("İBO");
+            
+            let usage = 0.003; // Temel harcama çok az
+            if(!doors.left.open) usage += 0.01;
+            if(!doors.right.open) usage += 0.01;
+            energy -= usage;
+            document.getElementById('energy').innerText = Math.max(0, Math.floor(energy));
+            
+            if(energy <= 0) { flashlight.intensity = 0; camOpen = false; doors.left.open = doors.right.open = true; }
+            renderer.render(scene, camera);
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if(gameStarted && !camOpen && !isGameOver) {
+                camera.rotation.y = -(e.clientX / window.innerWidth - 0.5) * 1.5;
+                flashlight.target.position.set(camera.rotation.y * 5, 0, -10);
+                scene.add(flashlight.target);
+            }
+        });
+    </script>
+</body>
+</html>
